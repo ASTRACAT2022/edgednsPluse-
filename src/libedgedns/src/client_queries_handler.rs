@@ -11,8 +11,9 @@ use super::{UPSTREAM_PROBES_DELAY_MS, UPSTREAM_QUERY_MAX_TIMEOUT_MS};
 use cache::Cache;
 use client_query::ClientQuery;
 use coarsetime::{Duration, Instant};
-use config::Config;
+use config::{Config, UpstreamMode};
 use dns::{self, NormalizedQuestion, NormalizedQuestionKey, NormalizedQuestionMinimal};
+use recursive_handler::RecursiveHandler;
 use futures::future;
 use futures::sync::mpsc::Receiver;
 use futures::sync::oneshot;
@@ -49,6 +50,7 @@ pub struct ClientQueriesHandler {
     jumphasher: JumpHasher,
     timer: Timer,
     varz: Arc<Varz>,
+    recursive_handler: RecursiveHandler,
 }
 
 impl Clone for ClientQueriesHandler {
@@ -66,6 +68,7 @@ impl Clone for ClientQueriesHandler {
             jumphasher: self.jumphasher,
             timer: self.timer.clone(),
             varz: self.varz.clone(),
+            recursive_handler: self.recursive_handler.clone(),
         }
     }
 }
@@ -75,6 +78,7 @@ impl ClientQueriesHandler {
         let timer = wheel()
             .max_capacity(resolver_core.config.max_active_queries)
             .build();
+        let recursive_handler = RecursiveHandler::new(resolver_core);
         ClientQueriesHandler {
             cache: resolver_core.cache.clone(),
             config: resolver_core.config.clone(),
@@ -88,6 +92,7 @@ impl ClientQueriesHandler {
             jumphasher: resolver_core.jumphasher,
             timer,
             varz: resolver_core.varz.clone(),
+            recursive_handler,
         }
     }
 
@@ -221,6 +226,9 @@ impl ClientQueriesHandler {
         client_query: ClientQuery,
     ) -> Box<dyn Future<Item = (), Error = io::Error>> {
         debug!("Incoming client query");
+        if self.config.upstream_mode == UpstreamMode::Recursive {
+            return self.recursive_handler.handle_query(client_query);
+        }
         if self.upstream_servers_live_arc.read().is_empty() {
             return self.maybe_respond_with_stale_entry(&client_query);
         }

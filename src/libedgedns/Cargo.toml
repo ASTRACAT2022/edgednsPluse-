@@ -8,6 +8,7 @@ publish = false
 webservice = ["hyper"]
 
 [dependencies]
+ring = "0.16"
 base64 = "*"
 bpf = "*"
 byteorder = "*"

@@ -4,6 +4,7 @@
 use rand::random;
 use std::fmt;
 use std::io::Write;
+use ring::signature;
 
 use super::{DNS_QUERY_MIN_SIZE, DNS_UDP_NOEDNS0_MAX_SIZE};
 
@@ -25,6 +26,11 @@ pub const DNS_TYPE_HINFO: u16 = 13;
 pub const DNS_TYPE_OPT: u16 = 41;
 pub const DNS_TYPE_SOA: u16 = 6;
 pub const DNS_TYPE_TXT: u16 = 16;
+pub const DNS_TYPE_DS: u16 = 43;
+pub const DNS_TYPE_RRSIG: u16 = 46;
+pub const DNS_TYPE_NSEC: u16 = 47;
+pub const DNS_TYPE_DNSKEY: u16 = 48;
+pub const DNS_TYPE_NSEC3: u16 = 50;
 
 #[derive(Clone, Debug)]
 pub struct NormalizedQuestion {
@@ -52,6 +58,109 @@ pub struct NormalizedQuestionMinimal {
     pub tid: u16,
     pub qtype: u16,
     pub qclass: u16,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Dnskey {
+    pub flags: u16,
+    pub protocol: u8,
+    pub algorithm: u8,
+    pub public_key: Vec<u8>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Ds {
+    pub key_tag: u16,
+    pub algorithm: u8,
+    pub digest_type: u8,
+    pub digest: Vec<u8>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Rrsig {
+    pub type_covered: u16,
+    pub algorithm: u8,
+    pub labels: u8,
+    pub original_ttl: u32,
+    pub signature_expiration: u32,
+    pub signature_inception: u32,
+    pub key_tag: u16,
+    pub signer_name: Vec<u8>,
+    pub signature: Vec<u8>,
+}
+
+impl Dnskey {
+    pub fn from_rdata(rdata: &[u8]) -> Result<Dnskey, &'static str> {
+        if rdata.len() < 4 {
+            return Err("Short rdata for DNSKEY");
+        }
+        let flags = (rdata[0] as u16) << 8 | rdata[1] as u16;
+        let protocol = rdata[2];
+        let algorithm = rdata[3];
+        let public_key = rdata[4..].to_vec();
+        Ok(Dnskey {
+            flags,
+            protocol,
+            algorithm,
+            public_key,
+        })
+    }
+}
+
+impl Rrsig {
+    pub fn from_rdata(rdata: &[u8]) -> Result<Rrsig, &'static str> {
+        if rdata.len() < 18 {
+            return Err("Short rdata for RRSIG");
+        }
+        let type_covered = (rdata[0] as u16) << 8 | rdata[1] as u16;
+        let algorithm = rdata[2];
+        let labels = rdata[3];
+        let original_ttl = (rdata[4] as u32) << 24
+            | (rdata[5] as u32) << 16
+            | (rdata[6] as u32) << 8
+            | rdata[7] as u32;
+        let signature_expiration = (rdata[8] as u32) << 24
+            | (rdata[9] as u32) << 16
+            | (rdata[10] as u32) << 8
+            | rdata[11] as u32;
+        let signature_inception = (rdata[12] as u32) << 24
+            | (rdata[13] as u32) << 16
+            | (rdata[14] as u32) << 8
+            | rdata[15] as u32;
+        let key_tag = (rdata[16] as u16) << 8 | rdata[17] as u16;
+        let (signer_name_len, _) = skip_name(rdata, 18)?;
+        let signer_name = rdata[18..signer_name_len].to_vec();
+        let signature = rdata[signer_name_len..].to_vec();
+        Ok(Rrsig {
+            type_covered,
+            algorithm,
+            labels,
+            original_ttl,
+            signature_expiration,
+            signature_inception,
+            key_tag,
+            signer_name,
+            signature,
+        })
+    }
+}
+
+impl Ds {
+    pub fn from_rdata(rdata: &[u8]) -> Result<Ds, &'static str> {
+        if rdata.len() < 4 {
+            return Err("Short rdata for DS");
+        }
+        let key_tag = (rdata[0] as u16) << 8 | rdata[1] as u16;
+        let algorithm = rdata[2];
+        let digest_type = rdata[3];
+        let digest = rdata[4..].to_vec();
+        Ok(Ds {
+            key_tag,
+            algorithm,
+            digest_type,
+            digest,
+        })
+    }
 }
 
 #[inline]
@@ -853,4 +962,13 @@ pub fn qname_encode(name: &str) -> Result<Vec<u8>, &'static str> {
         encoded.push(0);
     }
     Ok(encoded)
+}
+
+pub fn verify_rrsig(
+    rrsig: &Rrsig,
+    dnskey: &Dnskey,
+    rrset: &[Vec<u8>],
+) -> Result<(), &'static str> {
+    // TODO: Implement RRSIG verification
+    unimplemented!()
 }

@@ -20,6 +20,7 @@ extern crate env_logger;
 #[macro_use]
 extern crate futures;
 extern crate jumphash;
+pub mod recursive_handler;
 #[macro_use]
 extern crate lazy_static;
 #[macro_use]

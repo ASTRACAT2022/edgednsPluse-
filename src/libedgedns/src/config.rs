@@ -38,6 +38,7 @@ pub struct Config {
     pub max_waiting_clients: usize,
     pub max_active_queries: usize,
     pub max_clients_waiting_for_query: usize,
+    pub trust_anchor_file: Option<String>,
 }
 
 impl Config {
@@ -257,6 +258,15 @@ impl Config {
                 .to_owned()
         });
 
+        let trust_anchor_file = toml_config
+            .get("dnssec")
+            .and_then(|x| x.get("trust_anchor_file"))
+            .map(|x| {
+                x.as_str()
+                    .expect("dnssec.trust_anchor_file must be a string")
+                    .to_owned()
+            });
+
         Ok(Config {
             decrement_ttl,
             upstream_servers,
@@ -283,6 +293,7 @@ impl Config {
             max_waiting_clients,
             max_active_queries,
             max_clients_waiting_for_query,
+            trust_anchor_file,
         })
     }
 }
